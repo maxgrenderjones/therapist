@@ -1290,7 +1290,7 @@ method register(arg: FishCompletionCommandArg, variant: string, command: string,
 
 method register*(arg: CountArg, variant: string, command: string, spec: Specification) =
     if arg.count != 0 and not arg.multi:
-        raise newEXception(ParseError, fmt"Duplicate occurence of '{variant}'")
+        raise newException(ParseError, fmt"Duplicate occurrence of '{variant}'")
     arg.count += (if variant in arg.down: -1 else: 1)
 
 func seen*(arg: Arg): bool =
@@ -1419,6 +1419,8 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
     # Now process the arguments
     for argpos, argument in specification.argumentList:
         if pos < len(positionals) or not argument.optional:
+            # Try to consume (at least one) positional for every non-optional argument.
+            # If we've run out of positionals, consume will throw an error
             pos += argument.consume(positionals, argument.variants[0], pos, command, specification)
             if argument.multi:
                 # Multi is greedy
@@ -1681,7 +1683,7 @@ Options:
 
         test "Missing argument":
             expect(ParseError):
-                parse(spec, args = @["source"])
+                parse(spec, args = @["src"])
 
 
     suite "Peg test":
