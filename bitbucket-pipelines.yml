@@ -1,5 +1,5 @@
 image:
-    name: nimlang/nim:alpine
+    name: nimlang/nim:2.0.0-alpine
 
 pipelines:
     default:
@@ -9,9 +9,13 @@ pipelines:
                 script: &tests
                     - nim --version
                     - nimble refresh
-                    - nimble build
+                    - nimble build --deepcopy:on
                     - nimble develop
-                    - nimble tests
+                    - nimble --deepcopy:on tests
+            - step:
+                name: 'nim-1.6.x'
+                image: nimlang/nim:1.6.14-alpine
+                script: *tests
             - step:
                 name: 'nim-1.4.x'
                 image: nimlang/nim:1.4.8-alpine
