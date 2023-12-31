@@ -183,13 +183,13 @@ type
     Specification = ref object
         prolog: string
         epilog: string
-        options: OrderedTableRef[string, Arg]
-        arguments: OrderedTableRef[string, Arg]
-        alternatives: OrderedTableRef[string, Alternatives]
+        options: OrderedTable[string, Arg]
+        arguments: OrderedTable[string, Arg]
+        alternatives: OrderedTable[string, Alternatives]
         optionList: seq[Arg]
         argumentList: seq[Arg]
         commandList: seq[CommandArg]
-        groups: OrderedTableRef[string, seq[Arg]]
+        groups: OrderedTable[string, seq[Arg]]
 
     ArgError* = object of CatchableError
         ## Base Exception for module
@@ -494,7 +494,7 @@ proc newHelpArg*(variants: string, help="Show help message", longHelp = "", grou
     ## Since: 0.2.0
     newHelpArg(variants.split(COMMA), help, longHelp, group, helpLevel, showLevel, helpStyle)
 
-proc newHelpCommandArg*(variants= @["help"], help="Show help message", longHelp = "", group="", helpLevel, showLevel: Natural = 0, helpStyle = HelpStyle.hsColumns): HelpCommandArg =
+proc newHelpCommandArg*(variants= @["help"], help="Show help message", longHelp = "", group=""; helpLevel, showLevel: Natural = 0; helpStyle = HelpStyle.hsColumns): HelpCommandArg =
     ## Equivalent of `newHelpArg` where help is a command not an option i.e. `> hg help` not `> hg --help`
     ##
     ## Since: 0.2.0
@@ -504,7 +504,7 @@ proc newHelpCommandArg*(variants= @["help"], help="Show help message", longHelp 
     result.showLevel = showLevel
     result.helpStyle = helpStyle
 
-proc newHelpCommandArg*(variants: string, help="Show help message", longHelp = "", group="", helpLevel, showLevel: Natural = 0, helpStyle = HelpStyle.hsColumns): HelpCommandArg =
+proc newHelpCommandArg*(variants: string, help="Show help message", longHelp = "", group=""; helpLevel, showLevel: Natural = 0; helpStyle = HelpStyle.hsColumns): HelpCommandArg =
     newHelpCommandArg(variants.split(COMMA), help, longHelp, group, helpLevel, showLevel, helpStyle)
 
 proc newFishCompletionCommandArg*(variants: seq[string], help: string, longHelp = "", group="", helpLevel=0, showLevel: Natural = 0): FishCompletionCommandArg =
@@ -803,13 +803,13 @@ proc newSpecification(spec: tuple, prolog: string, epilog: string): Specificatio
     ## - Create a mapping of variants to alternatives so that we know if we've seen an alternative
     ## - Create a list of options & arguments so that we can list them in the help text
     result = new(Specification)
-    result.arguments = newOrderedTable[string, Arg]()
-    result.options = newOrderedTable[string, Arg]()
-    result.alternatives = newOrderedTable[string, Alternatives]()
+    result.arguments = initOrderedTable[string, Arg]()
+    result.options = initOrderedTable[string, Arg]()
+    result.alternatives = initOrderedTable[string, Alternatives]()
     result.optionlist = newSeq[Arg]()
     result.argumentList = newSeq[Arg]()
     result.commandList = newSeq[CommandArg]()
-    result.groups = newOrderedTable[string, seq[Arg]]()
+    result.groups = initOrderedTable[string, seq[Arg]]()
     result.groups["Commands"] = newSeq[Arg]()
     result.groups["Arguments"] = newSeq[Arg]()
     result.groups["Options"] = newSeq[Arg]()
@@ -1430,6 +1430,57 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
     if pos < len(positionals):
         raise newException(ParseError, fmt"Unconsumed argument: {positionals[pos]}")
 
+proc cloneSpecification(specification: Specification): Specification =
+    result = new(Specification)
+    for name, orig, copy in fieldPairs(specification[], result[]):
+        when orig is string:
+            copy = orig
+        elif orig is Table or orig is OrderedTable:
+            copy = orig
+        elif orig is seq:
+            copy = orig
+        else:
+            {.fatal: "Unsupported type for cloneSpecification - field " & name}
+
+proc cloneSpec[Spec: tuple](specification: Spec): Spec =
+    for name, orig, copy in fieldPairs(specification, result):
+        when orig is Arg:
+            # echo "Cloning arg: "  & name
+            copy = orig.cloneArg()
+            # echo "Cloned arg: " & copy.variants
+        elif orig is tuple:
+            copy = orig.cloneSpec()
+        else:
+            {.fatal: "Unsupported type for cloneSpec - field " & name}
+
+proc cloneArg*[A: Arg](arg: A): A =
+    result = new(A)
+    for name, orig, copy in fieldPairs(arg[], result[]):
+        when orig is bool:
+            copy = orig
+        elif orig is int:
+            copy = orig
+        elif orig is float:
+            copy = orig
+        elif orig is string:
+            copy = orig
+        elif orig is Natural:
+            copy = orig
+        elif orig is seq:
+            # It's not 100% clear to me that this assigns a (deep) copy rather than a reference
+            copy = orig
+        elif orig is HashSet:
+            copy = orig
+        elif orig is enum:
+            copy = orig
+        elif orig is Specification:
+            if not isNil(orig):
+                copy = orig.cloneSpecification()
+        elif orig is proc () {.closure.}:
+            copy = orig
+        else:
+            {.fatal: "Unsupported type " & $typeof(orig) & " for cloneArg - field: " & name}
+
 proc parse*(specification: tuple, prolog="", epilog="", args: seq[string] = commandLineParams(), command = extractFilename(getAppFilename())) =
     ## Uses the provided specification to parse the input, which defaults to the commandline parameters
     ##
@@ -1500,7 +1551,7 @@ proc parseCopy*[S: tuple](specification: S, prolog="", epilog="", args: seq[stri
     ## you wish. This is probably the ``proc`` you want for writing tests
     ## 
     ## Since: 0.2.0
-    let parsed = specification.deepCopy
+    let parsed = specification.cloneSpec
     let (success, message) = parsed.parseOrMessage(prolog, epilog, args, command)
     result = (success: success, message: message, spec: if success and message.isNone: some(parsed) else: none(S))
 
@@ -1516,7 +1567,8 @@ proc parseOrHelp*(spec: tuple, prolog="", epilog="", args: seq[string] = command
   ## (e.g. help), shows the message and quits.
   ## 
   ## Since: 0.2.0
-  let helpSpec = spec.deepCopy
+  # let helpSpec = spec.deepCopy
+  let helpSpec = spec.cloneSpec
   try:
     parse(spec, prolog, epilog, args, command)
   except MessageError as e:
