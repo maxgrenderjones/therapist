@@ -268,6 +268,8 @@ Or simply:
 
   > nimble install therapist
 
+Note: ``--arc`` is not supported before nim version 2.x due to issues in the `peg` module from the standard library.
+
 Contributing
 ------------
 
