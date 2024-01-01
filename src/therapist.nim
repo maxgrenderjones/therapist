@@ -444,7 +444,7 @@ proc newFlagArg*(variants: string, help: string, longHelp = "", defaultVal = 0, 
                     required=false, optional=false, multi=false, env="", helpLevel: Natural = 0): CountArg =
     newCountArg(variants, help, longHelp, defaultVal, choices, group, required, optional, multi, env, helpLevel)
 
-proc newHelpArg*(variants= @["-h", "--help"], help="Show help message", longHelp = "", group="", helpLevel, showLevel: Natural = 0, helpStyle = HelpStyle.hsColumns): HelpArg =
+proc newHelpArg*(variants= @["-h", "--help"], help="Show help message", longHelp = "", group=""; helpLevel: Natural = 0, showLevel: Natural = 0; helpStyle = HelpStyle.hsColumns): HelpArg =
     ## If a help arg is seen, a help message will be shown.
     ##
     ## `showLevel` is compared to the `helpLevel` of each arg. If the arg's
@@ -488,13 +488,13 @@ proc newHelpArg*(variants= @["-h", "--help"], help="Show help message", longHelp
     result.showLevel = showLevel
     result.helpStyle = helpStyle
 
-proc newHelpArg*(variants: string, help="Show help message", longHelp = "", group="", helpLevel, showLevel: Natural = 0, helpStyle = HelpStyle.hsColumns): HelpArg =
+proc newHelpArg*(variants: string, help="Show help message", longHelp = "", group="", helpLevel: Natural = 0, showLevel: Natural = 0, helpStyle = HelpStyle.hsColumns): HelpArg =
     ## Convenience method where `variants` are provided as a comma-separated string
     ## 
     ## Since: 0.2.0
     newHelpArg(variants.split(COMMA), help, longHelp, group, helpLevel, showLevel, helpStyle)
 
-proc newHelpCommandArg*(variants= @["help"], help="Show help message", longHelp = "", group=""; helpLevel, showLevel: Natural = 0; helpStyle = HelpStyle.hsColumns): HelpCommandArg =
+proc newHelpCommandArg*(variants= @["help"], help="Show help message", longHelp = "", group=""; helpLevel: Natural = 0, showLevel: Natural = 0; helpStyle = HelpStyle.hsColumns): HelpCommandArg =
     ## Equivalent of `newHelpArg` where help is a command not an option i.e. `> hg help` not `> hg --help`
     ##
     ## Since: 0.2.0
@@ -504,7 +504,7 @@ proc newHelpCommandArg*(variants= @["help"], help="Show help message", longHelp 
     result.showLevel = showLevel
     result.helpStyle = helpStyle
 
-proc newHelpCommandArg*(variants: string, help="Show help message", longHelp = "", group=""; helpLevel, showLevel: Natural = 0; helpStyle = HelpStyle.hsColumns): HelpCommandArg =
+proc newHelpCommandArg*(variants: string, help="Show help message", longHelp = "", group=""; helpLevel: Natural = 0, showLevel: Natural = 0; helpStyle = HelpStyle.hsColumns): HelpCommandArg =
     newHelpCommandArg(variants.split(COMMA), help, longHelp, group, helpLevel, showLevel, helpStyle)
 
 proc newFishCompletionCommandArg*(variants: seq[string], help: string, longHelp = "", group="", helpLevel=0, showLevel: Natural = 0): FishCompletionCommandArg =
