@@ -9,9 +9,9 @@ pipelines:
                 script: &tests
                     - nim --version
                     - nimble refresh
-                    - nimble build --deepcopy:on
+                    - nimble build
                     - nimble develop
-                    - nimble --deepcopy:on tests
+                    - nimble tests
             - step:
                 name: 'nim-1.6.x'
                 image: nimlang/nim:1.6.14-alpine
