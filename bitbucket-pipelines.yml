@@ -10,7 +10,7 @@ pipelines:
                     - nim --version
                     - nimble refresh
                     - nimble build
-                    - nimble develop
+                    - nimble install
                     - nimble tests
             - step:
                 name: 'nim-1.6.x'
