@@ -215,7 +215,7 @@ type
 
 proc newSpecification(spec: tuple, prolog: string, epilog: string): Specification
 
-proc parse(specification: Specification, args: seq[string], command: string, start=0)
+proc parse(specification: Specification, args: seq[string], command: string, start=0, allow_extra=false): tuple[extra_args: StringArg, extra_options: OrderedTable[string, Arg]]
 
 method parse*(arg: Arg, value: string, variant: string) {.base.} =
     ## `parse` is called when a value is seen for an argument. If you
@@ -1320,7 +1320,7 @@ proc consume(arg: Arg, args: seq[string], variant: string, pos: int, command: st
         else:
             raise newException(ParseError, fmt"Missing value for {variant}")
     elif arg of CommandArg:
-        parse(CommandArg(arg).specification, args, command=fmt"{command} {variant}", start=pos)
+        discard parse(CommandArg(arg).specification, args, command=fmt"{command} {variant}", start=pos)
         # Eat 'em all
         result = len(args) - pos
         let handler = CommandArg(arg).handler
@@ -1331,10 +1331,14 @@ func consume(alternatives: Alternatives, arg: Arg) =
     alternatives.value = arg
     alternatives.seen = true
 
-proc parse(specification: Specification, args: seq[string], command: string, start=0) =
+proc parse(specification: Specification, args: seq[string], command: string, start=0, allow_extra=false):
+        tuple[extra_args: StringArg, extra_options: OrderedTable[string, Arg]]  =
     ## Uses the spec to parse the args. Prolog and epilog are used in the help message; comamnd is the name of the command
     var pos = start
     var positionals = newSeq[string]()
+
+    var extra_args = newStringArg("<extra>...", "", multi=true)
+    var extra_options = initOrderedTable[string, Arg]()
 
     # First, sift out options - what's left are the positionals
     # Subcommands are contained in the options, as soon as we see a
@@ -1357,36 +1361,60 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                 let alternatives = specification.alternatives[variant]
                 if alternatives.seen:
                     if alternatives.value != option:
+                        # TODO: this logic needs to be replicated everywhere an option can be seen
                         raise newException(ParseError, fmt"Alternative to {variant} already seen")
                 else:
                     alternatives.consume(option)
         # Check if it's an option with a value attached --option=value
         elif args[pos].match(OPTION_VALUE_FORMAT, option_value):
-            if option_value[0] notin specification.options:
-                raise newException(ParseError, fmt"Unrecognised option: {option_value[0]}")
             let variant = option_value[0]
-            let option = specification.options[variant]
-            if not (option of ValueArg):
-                raise newException(ParseError, fmt"Option {variant} does not take a commandline value")
-            pos += 1
-            discard option.consume(@[option_value[1]], variant, 0, command, specification)
+            if variant notin specification.options:
+                if allow_extra:
+                    if not (variant in extra_options):
+                        extra_options[variant] = newStringArg(variant, help="", multi=true)
+                    let extra_option = extra_options[variant]
+                    pos += 1
+                    discard extra_option.consume(@[option_value[1]], variant, 0, command, specification)
+                else:
+                    raise newException(ParseError, fmt"Unrecognised option: {option_value[0]}")
+            else:
+                let option = specification.options[variant]
+                if not (option of ValueArg):
+                    raise newException(ParseError, fmt"Option {variant} does not take a commandline value")
+                pos += 1
+                discard option.consume(@[option_value[1]], variant, 0, command, specification)
         # Check if it's an unexpected option
         elif args[pos] =~ OPTION_VARIANT_SHORT_FORMAT or args[pos] =~ OPTION_VARIANT_LONG_FORMAT:
-            raise newException(ParseError, fmt"Unrecognised option: {args[pos]}")
+            if allow_extra:
+                let variant = args[pos]
+                if not (variant in extra_options):
+                    extra_options[variant] = newCountArg(variant, help="", multi=true)
+                let extra_option = extra_options[variant]
+                pos += 1
+                pos += extra_option.consume(args, variant, pos, command, specification)
+            else:
+                raise newException(ParseError, fmt"Unrecognised option: {args[pos]}")
         # Check if it's a short option followed by something
         elif args[pos] =~ peg"\-\w.+":
             # Iterate through the letters in the short option
             for index, letter in args[pos].substr(1):
                 let variant = "-" & letter
                 if variant notin specification.options:
-                    raise newException(ParseError, fmt"Unrecognised option: {variant} in {args[pos]}")
-                let option = specification.options[variant]
-                if option of ValueArg:
-                    let value = args[pos].substr(2+index)
-                    discard option.consume(@[value], variant, 0, command, specification)
-                    break
+                    if allow_extra:
+                        if not (variant in extra_options):
+                            extra_options[variant] = newCountArg(variant, help="", multi=true)
+                        let extra_option = extra_options[variant]
+                        discard extra_option.consume(@[], variant, 0, command, specification)
+                    else:
+                        raise newException(ParseError, fmt"Unrecognised option: {variant} in {args[pos]}")
                 else:
-                    discard option.consume(@[], variant, 0, command, specification)
+                    let option = specification.options[variant]
+                    if option of ValueArg:
+                        let value = args[pos].substr(2+index)
+                        discard option.consume(@[value], variant, 0, command, specification)
+                        break
+                    else:
+                        discard option.consume(@[], variant, 0, command, specification)
             pos += 1
         else:
             if len(specification.argumentList)>0:
@@ -1405,6 +1433,9 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                 if closest.distance==1:
                     raise newException(ParseError, fmt"Unexpected command: '{args[pos]}' - did you mean '{closest.variant}'?")
                 raise newException(ParseError, fmt"Unexpected command: {args[pos]}")
+            elif allow_extra:
+                positionals.add(args[pos])
+                pos += 1
             else:
                 raise newException(ParseError, fmt"Unexpected argument: {args[pos]}")
 
@@ -1428,7 +1459,13 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                 while pos < len(positionals) - num_arguments_remaining:
                     pos += argument.consume(positionals, argument.variants[0], pos, command, specification)
     if pos < len(positionals):
-        raise newException(ParseError, fmt"Unconsumed argument: {positionals[pos]}")
+        if allow_extra:
+            while pos < len(positionals):
+                pos += extra_args.consume(positionals, extra_args.variants[0], pos, command, specification)
+        else:
+            raise newException(ParseError, fmt"Unconsumed argument: {positionals[pos]}")
+    
+    return (extra_args, extra_options)
 
 proc cloneSpecification(specification: Specification): Specification =
     result = new(Specification)
@@ -1481,6 +1518,35 @@ proc cloneArg*[A: Arg](arg: A): A =
         else:
             {.fatal: "Unsupported type " & $typeof(orig) & " for cloneArg - field: " & name}
 
+proc parseWithExtras*(specification: tuple, prolog="", epilog="", args: seq[string] = commandLineParams(), command = extractFilename(getAppFilename())):
+        tuple[extra_args: StringArg, extra_options: OrderedTable[string, Arg]] =
+    ## Uses the provided specification to parse the input, which defaults to the commandline parameters. This variant
+    ## also allows unrecognised options to be passed which will be collected and returned in either ``extra_args`` or
+    ## ``extra_options`` depending on their form
+    ##
+    ## Parameters:
+    ## - ``prolog`` - free text that is shown before the autogenerated content in help messages
+    ## - ``epilog`` - free text that is shown after the autogenerated content in help messages
+    ## - ``args`` - a sequence of arguments to be parsed (defaults to ``commandLineParams()``)
+    ## - ``command`` - the name of the program being run (defaults to ``getAppFilename()``)
+    ##
+    ## Behaviour:
+    ##  - If the specification is incorrect (i.e. programmer error), `SpecificationError` is thrown
+    ##  - If the parse fails, `ParserError` is thrown
+    ##  - If the parse succeeds, but the user should be shown a message a `MessageError` is thrown
+    ##  - If arguments or options were provided that were not in the specification they are in the returned tuple
+    ## 
+    ## Since: 0.3.0
+    return parse(newSpecification(specification, prolog, epilog), args, command, allow_extra=true)
+
+proc parseWithExtras*(specification: tuple, prolog="", epilog="", args: string, command: string):
+        tuple[extra_args: StringArg, extra_options: OrderedTable[string, Arg]] =
+    ## Convenience method where `args` are provided as a space-separated string
+    ## 
+    ## Since: 0.3.0
+    return parseWithExtras(specification, prolog, epilog, parseCmdLine(args), command)
+
+
 proc parse*(specification: tuple, prolog="", epilog="", args: seq[string] = commandLineParams(), command = extractFilename(getAppFilename())) =
     ## Uses the provided specification to parse the input, which defaults to the commandline parameters
     ##
@@ -1497,7 +1563,7 @@ proc parse*(specification: tuple, prolog="", epilog="", args: seq[string] = comm
     ##  - Otherwise, the parse has suceeded
     ## 
     ## Since: 0.1.0
-    parse(newSpecification(specification, prolog, epilog), args, command)
+    discard parse(newSpecification(specification, prolog, epilog), args, command)
 
 proc parse*(specification: tuple, prolog="", epilog="", args: string, command = extractFilename(getAppFilename())) =
     ## Convenience method where `args` are provided as a space-separated string
