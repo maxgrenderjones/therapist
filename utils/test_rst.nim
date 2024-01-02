@@ -80,6 +80,13 @@ proc testFile(filename: string, verbose: bool): int =
         else:
             if stdout.isatty:
                 styledEcho  fgRed, styleBright, "  [Failed] ", resetStyle, fmt"{filename} - {len(examples)} examples"
+                for fname in walkFiles(fmt"{tempdirname}/*example*.nim"):
+                    let (_, name, ext) = splitFile(fname)
+                    echo fmt"{name}{ext}"
+                    var i=1
+                    for line in readFile(fname).splitLines():
+                        echo fmt"{i:>3}: {line}"
+                        i+=1
             else:
                 echo fmt"  [Failed] {filename} - {len(examples)} examples"
     

@@ -12,6 +12,7 @@ Changes
 - Support paragraph-style help output by setting ``helpStyle=HelpStyle.hsParagraphs`` on help args, using ``longHelp`` parameter if present
 - Show HelpArgs and MessageArgs all in one usage example
 - Show ``[choices: high|medium|low]`` hint in help for options
+- Add ``parseWithExtras`` to allow capturing unspecified arguments and options
 
 0.2.0 2022-07-16
 ^^^^^^^^^^^^^^^^

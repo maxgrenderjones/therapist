@@ -238,6 +238,69 @@ run ``navel_fate mine --help``.
 
 Many more examples are available in the source code and in the nimdoc_ for the various functions.
 
+Advanced
+--------
+
+No parsing framework can have the full flexibility of a hand-written parser. Thus not all posix utilities can be expressed with
+a fixed grammar. Suppose we want to implement something like ``xargs``, so we want to be able to capture arbitrary commands vertbatim.
+Here, we can use ``--`` to terminate parsing and have the rest of the arguments be collected (therapist cannot gather arbitrary
+arguments and options verbatim without parsing them).
+
+.. code-block:: nim
+
+    import strutils
+    import therapist
+
+    let prolog = "Therapist xargs"
+
+    let spec = (
+      command:   newStringArg("<command>", "Command to run"),
+      arguments: newStringArg("<arguments>", "Any arguments for the command", multi=true, optional=true),
+      verbose:   newFlagArg("-v, --verbose", "Show command being run"),
+      help:      newHelpArg("-h, --help")
+    )
+
+    let (success, message) = spec.parseOrMessage(prolog, args="-v -- tar -0 -cvzf files.tar.gz", command="targs")
+    
+    if not success:
+      echo message.get
+    
+    doAssert spec.verbose.seen
+    doAssert spec.command.value == "tar"
+    doAssert spec.arguments.values == @["-0", "-cvzf", "files.tar.gz"]
+
+If however you are writing a utility and you want to collect any extra options or arguments, either because their values are
+unpredictable or because you want to parse them yourself, you can use ``parseWithExtras`` (similar to python's 
+`parse_known_args() <https://docs.python.org/3/library/argparse.html#argparse.ArgumentParser.parse_known_args>`_), but 
+note that this supports the full option parsing funtionality of therapist (i.e. ``-abcd`` will be parsed as 
+``-a``, ``-b``, ``-c`` and ``-d`` as per the example below). Note that options without values will be parsed 
+as ``CountArgs``, but options with values will be captured as ``StringArgs``.
+
+.. code-block:: nim
+
+    import tables
+
+    import therapist
+
+    let prolog = "Sets colours for your ships in navel fate"
+
+    let spec = (
+      help: newHelpArg("-h, --help")
+    )
+
+    let args = "historical -ab --victory=red --mayflower=blue --hind=golden --extended-colours"
+
+    let extras = spec.parseWithExtras(prolog, command="set_ship_colours", args=args)
+
+    doAssert extras.extra_args.value == "historical"
+    doAssert "--extended-colours" in extras.extra_options
+    doAssert "-a" in extras.extra_options
+    doAssert "-b" in extras.extra_options
+    doAssert StringArg(extras.extra_options["--victory"]).value == "red"
+    doAssert StringArg(extras.extra_options["--mayflower"]).value == "blue"
+    doAssert StringArg(extras.extra_options["--hind"]).value == "golden"
+
+
 Possible features therapist does not have
 -----------------------------------------
 
@@ -268,8 +331,6 @@ Or simply:
 
   > nimble install therapist
 
-Note: ``--arc`` is not supported before nim version 2.x due to issues in the `peg` module from the standard library.
-
 Contributing
 ------------
 
@@ -280,6 +341,7 @@ Compatibility
 
 For now, tests are run against the latest stable version of the 1.0.x, 1.2.x, 1.4.x and 1.6.x branches. Dropping support for
 earlier verions may be considered for future releases, but only if it adds meaningful functionality / simplicity / maintainability.
+Note that ``--orc`` and ``--arc`` are not supported before nim version 2.x due to issues in the `peg` module from the standard library.
 
 Internally, `Therapist`_ uses CamelCase.
 
