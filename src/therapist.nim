@@ -1331,6 +1331,15 @@ func consume(alternatives: Alternatives, arg: Arg) =
     alternatives.value = arg
     alternatives.seen = true
 
+proc checkAlternatives(specification: Specification, variant: string, option: Arg) =
+    if variant in specification.alternatives:
+        let alternatives = specification.alternatives[variant]
+        if alternatives.seen:
+            if alternatives.value != option:
+                raise newException(ParseError, fmt"Alternative to {variant} already seen")
+        else:
+            alternatives.consume(option)
+
 proc parse(specification: Specification, args: seq[string], command: string, start=0, allow_extra=false):
         tuple[extra_args: StringArg, extra_options: OrderedTable[string, Arg]]  =
     ## Uses the spec to parse the args. Prolog and epilog are used in the help message; comamnd is the name of the command
@@ -1351,20 +1360,13 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
             while pos < len(args):
                 positionals.add(args[pos])
                 pos += 1
-        # Check if it's an option (or a command)
+        # Check if it's an option or a command
         elif args[pos] in specification.options:
             let variant = args[pos]
             let option = specification.options[variant]
             pos += 1
             pos += option.consume(args, variant, pos, command, specification)
-            if variant in specification.alternatives:
-                let alternatives = specification.alternatives[variant]
-                if alternatives.seen:
-                    if alternatives.value != option:
-                        # TODO: this logic needs to be replicated everywhere an option can be seen
-                        raise newException(ParseError, fmt"Alternative to {variant} already seen")
-                else:
-                    alternatives.consume(option)
+            specification.checkAlternatives(variant, option)
         # Check if it's an option with a value attached --option=value
         elif args[pos].match(OPTION_VALUE_FORMAT, option_value):
             let variant = option_value[0]
@@ -1415,7 +1417,9 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                         break
                     else:
                         discard option.consume(@[], variant, 0, command, specification)
+                        specification.checkAlternatives(variant, option)
             pos += 1
+        # It's not an option, so handle it as a positional or command
         else:
             if len(specification.argumentList)>0:
                 positionals.add(args[pos])
@@ -1428,7 +1432,7 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                 for command in specification.commandList:
                     for variant in command.variants:
                         let distance = dlDistance(args[pos], variant)
-                        if distance <  closest.distance:
+                        if distance < closest.distance:
                             closest = (command: command, variant: variant, distance: distance)
                 if closest.distance==1:
                     raise newException(ParseError, fmt"Unexpected command: '{args[pos]}' - did you mean '{closest.variant}'?")

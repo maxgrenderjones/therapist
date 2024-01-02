@@ -47,15 +47,6 @@ Options:
         require(spec.command.seen)
         require(spec.args.seen)
         require(spec.args.value=="-cvzf")
-    
-    # test "Options needed":
-    #     let (success, message) = spec.parseOrMessage(prolog, args="tar -cvzf", command="nargs")
-    #     if not success:
-    #         echo message.get
-    #     require(success)
-    #     require(spec.command.seen)
-    #     require(spec.args.seen)
-    #     require(spec.args.value=="-cvzf")
 
     test "Extra options":
         let extra = spec.parseWithExtras(prolog, args="tar --verbose -cvzf --ratio=9 file1 file2", command="nargs")
