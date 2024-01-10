@@ -9,6 +9,7 @@ import strformat
 import strutils
 import tables
 import terminal
+import times
 import std/wordwrap
 import uri
 
@@ -1375,6 +1376,8 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                     if not (variant in extra_options):
                         extra_options[variant] = newStringArg(variant, help="", multi=true)
                     let extra_option = extra_options[variant]
+                    if extra_option of CountArg:
+                        raise newException(ParseError, fmt"Already seen {variant} without a value")
                     pos += 1
                     discard extra_option.consume(@[option_value[1]], variant, 0, command, specification)
                 else:
@@ -1392,6 +1395,8 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                 if not (variant in extra_options):
                     extra_options[variant] = newCountArg(variant, help="", multi=true)
                 let extra_option = extra_options[variant]
+                if extra_option of StringArg:
+                    raise newException(ParseError, fmt"Already seen {variant} with a value")
                 pos += 1
                 pos += extra_option.consume(args, variant, pos, command, specification)
             else:
@@ -1406,6 +1411,8 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
                         if not (variant in extra_options):
                             extra_options[variant] = newCountArg(variant, help="", multi=true)
                         let extra_option = extra_options[variant]
+                        if extra_option of StringArg:
+                            raise newException(ParseError, fmt"Already seen {variant} with a value")
                         discard extra_option.consume(@[], variant, 0, command, specification)
                     else:
                         raise newException(ParseError, fmt"Unrecognised option: {variant} in {args[pos]}")
@@ -1454,11 +1461,23 @@ proc parse(specification: Specification, args: seq[string], command: string, sta
     # Now process the arguments
     for argpos, argument in specification.argumentList:
         if pos < len(positionals) or not argument.optional:
-            # Try to consume (at least one) positional for every non-optional argument.
-            # If we've run out of positionals, consume will throw an error
-            pos += argument.consume(positionals, argument.variants[0], pos, command, specification)
+            if argument.optional:
+                # Check how many required arguments are left
+                var required_arguments_remaining = 0
+                var current = argpos + 1
+                while current < len(specification.argumentList):
+                    if not specification.argumentList[current].optional:
+                        required_arguments_remaining += 1
+                    current += 1
+                # Consume only if there are enough remaining arguments for all the required arguments
+                if pos < len(positionals) - required_arguments_remaining:
+                    pos += argument.consume(positionals, argument.variants[0], pos, command, specification)
+            else:
+                # Try to consume (at least one) positional for every non-optional argument.
+                # If we've run out of positionals, consume will throw an error
+                pos += argument.consume(positionals, argument.variants[0], pos, command, specification)
             if argument.multi:
-                # Multi is greedy
+                # Multi is greedy, but should try to allow all remaining arguments to get a value
                 let num_arguments_remaining = len(specification.argumentList) - (argpos + 1)
                 while pos < len(positionals) - num_arguments_remaining:
                     pos += argument.consume(positionals, argument.variants[0], pos, command, specification)
@@ -1637,7 +1656,6 @@ proc parseOrHelp*(spec: tuple, prolog="", epilog="", args: seq[string] = command
   ## (e.g. help), shows the message and quits.
   ## 
   ## Since: 0.2.0
-  # let helpSpec = spec.deepCopy
   let helpSpec = spec.cloneSpec
   try:
     parse(spec, prolog, epilog, args, command)
@@ -1908,3 +1926,78 @@ Options:
       --extended-help  Show full help message
 """.strip()
               check(message == expected)
+
+    suite "Test of the clones":
+        # Note that the parsing semantics do not match the real find command
+        # Real find: find foo --> foo assumed to be a path
+        # This find: find foo --> <path> is optional, so "foo" parsed as pattern
+        # If both <pattern> and <path> were optional the semantics would match
+        # This configuration allows us to test that optional arguments before required arguments are skipped
+        setup:
+            let spec = (
+                path: newDirArg("<path>", help="Path(s) to search", multi=true, optional=true),
+                pattern: newStringArg("<pattern>", help="Pattern to search for"),
+                sensitivity: (
+                    sensitive: newFlagArg("-c, --case-sensitive", help="Case sensitive"),
+                    insensitive: newFlagArg("-C, --ignore-case", help="Ignore case"),
+                    nimcase: newFlagArg("-n, --nim-case", help="Use nim case matching rules")
+                ),
+                help: newHelpArg(),
+            )
+
+        test "Check help":
+            let (success1, message1, _) = spec.parseCopy("Strange find command", command="find", args="--help")
+            let expected = """
+Strange find command
+
+Usage:
+  find [<path>]... <pattern>
+  find (-h | --help)
+
+Arguments:
+  <path>...             Path(s) to search
+  <pattern>             Pattern to search for
+
+Options:
+  -c, --case-sensitive  Case sensitive
+  -C, --ignore-case     Ignore case
+  -n, --nim-case        Use nim case matching rules
+  -h, --help            Show help message""".strip()
+            require(success1)
+            require($message1.get==expected)
+
+        test "Check optional arguments are not required":
+            let (success, message) = spec.parseOrMessage("Strange find command", command="find", args="nim")
+            if not success:
+                echo $message.get
+            require(success)
+            require(not spec.path.seen)
+            require(spec.pattern.seen)
+            require(spec.pattern.value == "nim")
+
+        test "Check long-form alternaties are enforced":
+            let (success, message) = spec.parseOrMessage("Strange find command", command="find", args="--case-sensitive --ignore-case src *.nim")
+            require(not success)
+            require(message.get == "Alternative to --ignore-case already seen")
+
+        test "Check short-form alternaties are enforced":
+            let (success, message) = spec.parseOrMessage("Strange find command", command="find", args="-c -C src *.nim")
+            require(not success)
+            require(message.get == "Alternative to -C already seen")
+
+        test "Check concatenated short-form alternatives are enforced":
+            let (success, message) = spec.parseOrMessage("Strange find command", command="find", args="-cC src *.nim")
+            require(not success)
+            require(message.get == "Alternative to -C already seen")
+
+        test "Test clones from parseCopy are different from their parent":
+            let (success, message, copy) = spec.parseCopy("Strange find command", command="find", args="-c src *.nim")
+            if not success:
+                echo message.get
+            require(success)
+            require(copy.isSome)
+            require(not spec.sensitivity.sensitive.seen)
+            require(copy.get.sensitivity.sensitive.seen)
+            require(not spec.pattern.seen)
+            require(copy.get.pattern.seen)
+            require(copy.get.pattern.value == "*.nim")

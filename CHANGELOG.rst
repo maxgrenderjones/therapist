@@ -13,6 +13,7 @@ Changes
 - Show HelpArgs and MessageArgs all in one usage example
 - Show ``[choices: high|medium|low]`` hint in help for options
 - Add ``parseWithExtras`` to allow capturing unspecified arguments and options
+- Add support for optional arguments before required ones
 
 0.2.0 2022-07-16
 ^^^^^^^^^^^^^^^^

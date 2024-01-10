@@ -279,26 +279,56 @@ as ``CountArgs``, but options with values will be captured as ``StringArgs``.
 .. code-block:: nim
 
     import tables
+    import unittest
 
     import therapist
 
-    let prolog = "Sets colours for your ships in navel fate"
+    suite "Ship Colours":
 
-    let spec = (
-      help: newHelpArg("-h, --help")
-    )
+      setup:
+        let prolog = "Sets colours for your ships in navel fate"
 
-    let args = "historical -ab --victory=red --mayflower=blue --hind=golden --extended-colours"
+        let spec = (
+          help: newHelpArg("-h, --help")
+        )
 
-    let extras = spec.parseWithExtras(prolog, command="set_ship_colours", args=args)
+      test "Extras":
+        let args = "historical -abb --victory=red --mayflower=blue --hind=golden --extended-colours"
 
-    doAssert extras.extra_args.value == "historical"
-    doAssert "--extended-colours" in extras.extra_options
-    doAssert "-a" in extras.extra_options
-    doAssert "-b" in extras.extra_options
-    doAssert StringArg(extras.extra_options["--victory"]).value == "red"
-    doAssert StringArg(extras.extra_options["--mayflower"]).value == "blue"
-    doAssert StringArg(extras.extra_options["--hind"]).value == "golden"
+        let extras = spec.parseWithExtras(prolog, command="set_ship_colours", args=args)
+
+        doAssert extras.extra_args.value == "historical"
+        require(extras.extra_options["--extended-colours"] of CountArg)
+        doAssert "--extended-colours" in extras.extra_options
+        doAssert "-a" in extras.extra_options
+        doAssert "-b" in extras.extra_options
+        doAssert extras.extra_options["-b"].count==2
+        require(extras.extra_options["--victory"] of StringArg)
+        doAssert StringArg(extras.extra_options["--victory"]).value == "red"
+        doAssert StringArg(extras.extra_options["--mayflower"]).value == "blue"
+        doAssert StringArg(extras.extra_options["--hind"]).value == "golden"
+
+Note that if you are using the extras mechanic, options must be consistent in whether they do or don't supply a value
+(which can only done using the ``=<value>`` syntax).
+
+.. code-block:: nim
+  import therapist
+  import unittest
+
+  let spec_no_value = (
+    help: newHelpArg("-h, --help")
+  )
+
+  expect(ParseError):
+    let no_value_extras = spec_no_value.parseWithExtras("Set Colours", command="set_colours", args="--victory --victory=red foo")
+
+
+  let spec_value = (
+    help: newHelpArg("-h, --help")
+  )
+
+  expect(ParseError):
+    let value_extras = spec_no_value.parseWithExtras("Set Colours", command="set_colours", args="--victory=red --victory foo")
 
 
 Possible features therapist does not have
