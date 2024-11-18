@@ -1,5 +1,5 @@
 image:
-    name: nimlang/nim:2.0.0-alpine
+    name: nimlang/nim:2.2.0-alpine
 
 pipelines:
     default:
@@ -13,8 +13,12 @@ pipelines:
                     - nimble install
                     - nimble tests
             - step:
+                name: 'nim-2.0.x'
+                image: nimlang/nim:2.0.6-alpine
+                script: *tests
+            - step:
                 name: 'nim-1.6.x'
-                image: nimlang/nim:1.6.14-alpine
+                image: nimlang/nim:1.6.16-alpine
                 script: *tests
             - step:
                 name: 'nim-1.4.x'
